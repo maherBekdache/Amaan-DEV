@@ -18,7 +18,7 @@ Open a **Pull Request** on GitHub → a teammate reviews → **Squash and merge*
 CI runs the tests automatically.
 
 ## Rules (reviewers block PRs that break them)
-1. Our code never opens, fetches or displays an analyzed link (no `fetch(url)`, no `<a href>`, no `<img src>` of user links). Only URL.vet's sandbox does.
+1. Our code never opens, fetches or displays an analyzed link (no `fetch(url)`, no `<a href>`, no `<img src>` of user links). Only an approved, disposable, network-restricted sandbox does: URL.vet, the expansion worker (L5) or the browser sandbox (L6) in `sandbox/`.
 2. No user content leaves the computer. A new online service needs a team decision in `docs/DECISIONS.md`.
 3. Every warning is a `Signal` with a clear title, detail and label (`automated_indicator`, `community_report` or `verified`).
 4. Never log message text, links or images.
