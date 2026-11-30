@@ -32,6 +32,7 @@ from amaan.schemas import (
     WhatsAppAlert,
 )
 from amaan.scoring import aggregate, local_rules, text_cues
+from amaan.scoring.combine import check_voice
 
 router = APIRouter()
 log = logging.getLogger("amaan.whatsapp")
@@ -58,7 +59,7 @@ def _local_priority(text: str) -> int:
     return best + (1 if text_cues.text_cue_signals(text) else 0)
 
 
-async def analyze_export(analyzer: Analyzer, export: ChatExport) -> ImportReport:
+async def analyze_export(analyzer: Analyzer, export: ChatExport, stt=None, ai=None, lang: str = "en") -> ImportReport:
     budget = LinkBudget(settings.max_urls_per_import)
     warnings: list[str] = []
     candidates = [m for m in export.messages if extract_urls(m.text, limit=1).urls
@@ -109,17 +110,41 @@ async def analyze_export(analyzer: Analyzer, export: ChatExport) -> ImportReport
     if export.skipped_images:
         warnings.append(f"{export.skipped_images} more photos were not scanned (limit {len(export.images)}).")
 
+    # Voice notes: transcribed and checked one by one (the speech model and the AI each use the GPU).
+    voice_checked = 0
+    if export.voice and not (stt and stt.enabled):
+        warnings.append(f"{len(export.voice)} voice notes were not checked: the speech model is not set up "
+                        "(AMAAN_STT_MODEL_DIR in .env).")
+    elif export.voice:
+        for name, data in export.voice.items():
+            ev = await check_voice(analyzer, stt, ai, data, name, "audio/ogg", lang)
+            if ev is None:
+                continue
+            voice_checked += 1
+            if ev.risk_level is RiskLevel.low:
+                continue
+            m = by_attachment.get(name.lower())
+            findings.append(ImportFinding(index=m.index if m else -1, date=m.date if m else "",
+                                          time=m.time if m else "", sender=m.sender if m else "",
+                                          text=f"🎤 {ev.transcript or ''}"[:_SNIPPET], attachment=name, evidence=ev))
+        if voice_checked < len(export.voice):
+            warnings.append(f"{len(export.voice) - voice_checked} voice notes could not be transcribed.")
+        if export.skipped_voice:
+            warnings.append(f"Only the {len(export.voice)} newest voice notes were checked "
+                            f"({export.skipped_voice} older ones were skipped).")
+        export.voice.clear()  # audio is not kept after the check
+
     findings.sort(key=lambda f: (-aggregate.rank(f.evidence.risk_level), f.index))
     level = aggregate.worst(*(f.evidence.risk_level for f in findings)) if findings else RiskLevel.low
     return ImportReport(
         title=export.title, risk_level=level, messages_total=len(export.messages),
         messages_checked=len(candidates), links_found=len(keys), links_checked=len(to_fetch),
-        images_checked=images_checked, findings=findings, warnings=warnings,
+        images_checked=images_checked, voice_checked=voice_checked, findings=findings, warnings=warnings,
     )
 
 
 @router.post("/import/chat", response_model=ImportReport)
-async def import_chat(request: Request, file: UploadFile = File(...)) -> ImportReport:
+async def import_chat(request: Request, file: UploadFile = File(...), lang: str = Form("en")) -> ImportReport:
     try:
         data = await file.read(settings.max_import_bytes + 1)
         if len(data) > settings.max_import_bytes:
@@ -131,7 +156,8 @@ async def import_chat(request: Request, file: UploadFile = File(...)) -> ImportR
     finally:
         await file.close()  # deletes any spooled temp file
         data = b""
-    return await analyze_export(request.app.state.analyzer, export)
+    st = request.app.state
+    return await analyze_export(st.analyzer, export, st.stt, st.ai, "ar" if lang == "ar" else "en")
 
 
 # --- live WhatsApp (bridge) -----------------------------------------------------
@@ -295,18 +321,16 @@ async def whatsapp_ingest(
 
     evidences: list[Evidence] = []
     if kind == "voice":
-        transcript = await request.app.state.stt.transcribe(data) if data else None
+        st = request.app.state
+        # Same checks as an uploaded voice note: words, AI scam intent and cloned voice, all on this computer.
+        ev = await check_voice(analyzer, st.stt, st.ai, data) if data and st.stt.enabled else None
         data = b""
-        if not transcript:
+        if ev is None:
             reason = ("Voice notes are not transcribed yet (no speech-to-text server is set up)."
-                      if not request.app.state.stt.enabled else "The voice note could not be transcribed.")
+                      if not st.stt.enabled else "The voice note could not be transcribed.")
             return _store_alert(voice_evidence(chat_id, reason), text="", **alert)
-        ev = await analyzer.analyze_text(TextRequest(text=transcript))
-        ev.signals.append(_sig("voice_transcribed", "Checked what the voice note says",
-                               "Transcribed automatically on this computer; the transcript may contain mistakes.",
-                               Severity.info))
         evidences.append(ev)
-        text = transcript
+        text = ev.transcript or ""
     elif data:
         try:
             qr = await run_in_threadpool(decode_qr_codes, data, max_pixels=settings.max_image_pixels,

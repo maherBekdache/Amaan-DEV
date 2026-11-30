@@ -24,6 +24,6 @@ export function toEvidence(r: Result & Partial<Pick<Checked, "server" | "warning
   };
 }
 
-export function explainResult(p: Pairing, r: Checked, inputType: "text" | "image"): Promise<AIOpinion> {
-  return explain(p, toEvidence(r, inputType));
+export function explainResult(p: Pairing, r: Checked, inputType: "text" | "image", lang: "en" | "ar" = "en"): Promise<AIOpinion> {
+  return explain(p, toEvidence(r, inputType), lang);
 }

@@ -241,7 +241,8 @@ class Analyzer:
 
     # --- text ------------------------------------------------------------------
 
-    async def analyze_text(self, req: TextRequest, budget: LinkBudget | None = None) -> Evidence:
+    async def analyze_text(self, req: TextRequest, budget: LinkBudget | None = None,
+                           input_type: InputType = InputType.text) -> Evidence:
         t0 = time.perf_counter()
         warnings: list[str] = []
         text = req.text or ""
@@ -303,7 +304,8 @@ class Analyzer:
         urlvet_ms = await self._check_urls(pending, warnings, budget)
         stats = {"links_found": sum(1 for p in pending if p.kind is ItemKind.url), "urlvet_ms": urlvet_ms,
                  "total_ms": int((time.perf_counter() - t0) * 1000)}
-        return self._finish(InputType.text, pending, message_signals, warnings, stats, "text")
+        desc = "voice note" if input_type is InputType.voice else "text"
+        return self._finish(input_type, pending, message_signals, warnings, stats, desc)
 
     # --- image / camera --------------------------------------------------------
 

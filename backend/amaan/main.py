@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -14,23 +15,29 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from amaan import __version__
+from amaan.ai.intent import IntentRequest, ScamIntent, scam_intent
 from amaan.ai.provider import make_provider
 from amaan.ai.reasoner import AIOpinion, first_link, second_opinion
 from amaan.analyzer import Analyzer
 from amaan.api import whatsapp
+from amaan.arabizi import api as arabizi_api
 from amaan.clients.browser import BrowserClient
 from amaan.clients.expander import ExpanderClient
-from amaan.clients.stt import Transcriber
+from amaan.clients.stt import NoSpeech, SttError, Transcriber
 from amaan.clients.urlvet import UrlVetClient
 from amaan.config import get_settings
 from amaan.extract.qr import ImageRejected, available_decoders, decode_qr_codes
 from amaan.reputation.aggregator import Reputation
 from amaan.schemas import (
+    CloneDetection,
     Evidence,
+    EvidenceLabel,
     ExplainRequest,
     HealthResponse,
     InputType,
     LinkRequest,
+    Severity,
+    Signal,
     TextRequest,
 )
 
@@ -67,6 +74,7 @@ async def lifespan(app: FastAPI):
     app.state.stt = stt
     if stt.error:
         log.warning(stt.error)
+    asyncio.get_running_loop().run_in_executor(None, arabizi_api.warm_up)  # load the Arabizi lexicon in the background
     log.info("Amaan %s started; URL.vet at %s", __version__, settings.urlvet_base_url)
     yield
     # Close what was opened here (tests may swap the objects on app.state).
@@ -146,7 +154,8 @@ async def health(request: Request) -> HealthResponse:
     return HealthResponse(status="ok", version=__version__, urlvet=uv,
                           qr_decoders=available_decoders(settings.wechat_model_dir), ai=ai,
                           expander={"enabled": st.expander.enabled, "reachable": await st.expander.reachable()},
-                          browser={"enabled": st.browser.enabled, "reachable": await st.browser.reachable()})
+                          browser={"enabled": st.browser.enabled, "reachable": await st.browser.reachable()},
+                          stt=await st.stt.status())
 
 
 @app.post("/analyze/text", response_model=Evidence)
@@ -176,6 +185,61 @@ async def analyze_image(request: Request, file: UploadFile = File(...),
         await file.close()
         data = b""
     return await request.app.state.analyzer.analyze_qr(qr, input_type)
+
+
+async def _read_audio_upload(file: UploadFile) -> tuple[bytes, str, str]:
+    try:
+        data = await file.read(settings.max_upload_bytes + 1)
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(413, f"Voice note too large (max {settings.max_upload_bytes // (1024 * 1024)} MB).")
+        name = (file.filename or "voice.ogg")[-80:]
+        return data, name, file.content_type or "application/octet-stream"
+    finally:
+        await file.close()
+
+
+async def _transcribe_upload(request: Request, file: UploadFile, model: str = "") -> str:
+    data, name, content_type = await _read_audio_upload(file)
+    try:
+        return await request.app.state.stt.transcribe_or_raise(data, name, content_type, model[:100])
+    except NoSpeech:
+        raise
+    except SttError as e:
+        raise HTTPException(503 if not request.app.state.stt.enabled else 422, str(e)) from None
+
+
+@app.post("/analyze/voice/clone", response_model=CloneDetection)
+async def analyze_clone(request: Request, file: UploadFile = File(...), live: bool = Form(False)) -> CloneDetection:
+    data, name, content_type = await _read_audio_upload(file)
+    try:
+        return await request.app.state.stt.detect_clone(data, name, content_type, live)
+    except SttError as e:
+        raise HTTPException(503 if not request.app.state.stt.enabled else 422, str(e)) from None
+
+
+@app.post("/analyze/transcribe")
+async def transcribe_phrase(request: Request, file: UploadFile = File(...), model: str = Form("")) -> dict:
+    """Live mode: one spoken phrase from the microphone -> its text (no scam check here)."""
+    try:
+        return {"text": await _transcribe_upload(request, file, model)}
+    except NoSpeech:
+        return {"text": ""}
+
+
+@app.post("/analyze/voice", response_model=Evidence)
+async def analyze_voice(request: Request, file: UploadFile = File(...), model: str = Form("")) -> Evidence:
+    """Transcribe a voice note with the local speech model, then check what it says like a message."""
+    try:
+        transcript = await _transcribe_upload(request, file, model)
+    except NoSpeech as e:
+        raise HTTPException(422, str(e)) from None
+    ev = await request.app.state.analyzer.analyze_text(TextRequest(text=transcript), input_type=InputType.voice)
+    ev.transcript = transcript
+    ev.signals.append(Signal(id="voice_transcribed", title="Checked what the voice note says",
+                             detail="Transcribed on this computer by the Lebanese speech model; "
+                                    "the transcript may contain mistakes.",
+                             severity=Severity.info, label=EvidenceLabel.automated_indicator, source="amaan"))
+    return ev
 
 
 # --- phone app (hybrid mode) ---------------------------------------------------
@@ -226,10 +290,17 @@ async def ai_explain(req: ExplainRequest, request: Request) -> AIOpinion:
         seen = st.browser.cached(link if "://" in link else "http://" + link)
         if seen and seen.status == "ok":  # the browser sandbox already opened it during the check
             page = seen
-    return await second_opinion(st.ai, req.evidence, req.text, page)
+    return await second_opinion(st.ai, req.evidence, req.text, page, req.lang, req.clone)
+
+
+@app.post("/ai/intent", response_model=ScamIntent)  # live mode only; voice notes use /ai/explain
+async def ai_intent(req: IntentRequest, request: Request) -> ScamIntent:
+    """AI estimate of how likely a message (e.g. a voice-note transcript) is a scam, with reasons."""
+    return await scam_intent(request.app.state.ai, req.text, req.lang)
 
 
 app.include_router(whatsapp.router)
+app.include_router(arabizi_api.router)
 
 
 # --- built frontend (production / Docker) ------------------------------------

@@ -6,6 +6,7 @@ WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+COPY packages/core/src/localize.ts /packages/core/src/localize.ts
 RUN npm run build
 
 FROM python:3.11-slim

@@ -269,6 +269,32 @@ sandbox); details in LINK_SECURITY.md section 4b.*
 - Playwright (Apache-2.0) and Chromium (BSD) are installed in the image, unmodified.
 - The verdict stays rule-based: browser findings are labelled *Automated check* like all others.
 
+## D21. The AI can raise the verdict, never lower it (replaces "never changes it" in D12/D17)
+*Decided 29 Nov 2026, after a voice note showed a warning in the AI text under a green verdict.*
+
+- The rules decide first. The AI card, and for voice notes the cloned-voice check, can then only
+  **raise** the level (Low → Be careful → Dangerous). Each raise is listed under *Why?* as its own
+  reason, labelled *Automated check*, and the verdict says it was raised. The AI can never turn a
+  rule warning green. Same code path on the server (`scoring/combine.py`, WhatsApp) and in the apps
+  (`frontend/src/lib/combine.ts`, `app/src/ui.tsx`).
+- The AI's label must agree with its words: its JSON answer writes the summary first and the label last,
+  and a summary that warns the reader ("be careful", "could be a scam", Arabic too) can never come out
+  "low" or "not a scam" (`ai/consistency.py`). The scam percentage always sits in its verdict's band
+  (0-34 green, 35-69 amber, 70-100 red), so number, colour and words agree.
+
+## D22. One AI card for voice notes; Arabic everywhere
+*Decided 29 Nov 2026.*
+
+- Uploaded and WhatsApp voice notes get **one** AI answer (summary, red flags, advice and the scam
+  percentage and type), fed by everything: rules, sources, link sandbox, transcript and the
+  cloned-voice result. The separate "scam intent" call stays only for live microphone mode, where a
+  quick number must update while the person talks.
+- WhatsApp voice notes, live and inside chat exports (.zip with media, newest 10), go through the same
+  checks on this computer: transcript, cloned voice, AI card. Audio is not kept.
+- English / Arabic switch in the web and phone apps (right-to-left layout). The rule texts are
+  translated in one shared table (`packages/core/src/localize.ts`, tested against every rule); the AI
+  is asked to answer in Arabic. Unknown text falls back to English, never to a blank.
+
 ## Open items for the team
 - [ ] Verify every official domain in `backend/amaan/data/brands.json`, and add verified second
   domains (for example a bank's `.com` and `.com.lb`) to stop "other ending" false alarms.

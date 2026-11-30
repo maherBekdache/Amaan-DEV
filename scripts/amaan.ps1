@@ -7,6 +7,7 @@
   .\scripts\amaan.ps1 up -UrlvetUi  # also start URL.vet's own web UI on :3000
   .\scripts\amaan.ps1 up -WhatsApp  # also start the optional WhatsApp bridge
   .\scripts\amaan.ps1 up -Phone     # let the phone app (same Wi-Fi) use this computer's link checker
+  Voice notes: set AMAAN_STT_MODEL_DIR in .env and "up"/"dev" also start the Lebanese speech model (:8095).
   .\scripts\amaan.ps1 status
   .\scripts\amaan.ps1 down
   .\scripts\amaan.ps1 update-urlvet # move URL.vet to the pinned ref again
@@ -131,6 +132,74 @@ function Invoke-Setup {
   }
 }
 
+# A setting from the environment or the root .env file ("" when not set).
+function Get-Setting([string]$name) {
+  $value = [Environment]::GetEnvironmentVariable($name)
+  if ($value) { return $value }
+  $rootEnv = Join-Path $Root ".env"
+  if (Test-Path $rootEnv) {
+    $line = Get-Content $rootEnv | Where-Object { $_ -match "^$name=" } | Select-Object -Last 1
+    if ($line) { return ($line -split "=", 2)[1].Trim().Trim('"') }
+  }
+  return ""
+}
+
+$SttPort = 8095
+$SttPidFile = Join-Path $Root "stt\.server.pid"
+
+# Python for the speech model: AMAAN_STT_PYTHON (e.g. the ASR training venv) or stt\.venv, made once.
+function Get-SttPython {
+  $py = Get-Setting "AMAAN_STT_PYTHON"
+  if ($py) {
+    if (-not (Test-Path $py)) { throw "AMAAN_STT_PYTHON points to '$py', which does not exist." }
+    return $py
+  }
+  $stt = Join-Path $Root "stt"
+  $py = Join-Path $stt ".venv\Scripts\python.exe"
+  if (-not (Test-Path $py)) {
+    if (-not (Get-Command py -ErrorAction SilentlyContinue)) { throw "Python launcher 'py' not found. Install Python 3.11 from python.org." }
+    Write-Host "==> Creating stt\.venv for the speech model (first time: downloads about 3 GB)" -ForegroundColor Cyan
+    Invoke-Checked py @("-3.11", "-m", "venv", (Join-Path $stt ".venv"))
+    Invoke-Checked $py @("-m", "pip", "install", "--quiet", "torch", "--index-url", "https://download.pytorch.org/whl/cu128")
+    Invoke-Checked $py @("-m", "pip", "install", "--quiet", "-r", (Join-Path $stt "requirements.txt"))
+  }
+  return $py
+}
+
+# Starts stt\server.py in its own window (unless it already runs) and points Amaan at it.
+# $hostName: how the backend reaches this computer (host.docker.internal from Docker).
+function Start-Voice([string]$hostName) {
+  if (Get-Setting "AMAAN_STT_URL") { Write-Host "==> Voice notes: using AMAAN_STT_URL from .env" -ForegroundColor Cyan; return }
+  $model = Get-Setting "AMAAN_STT_MODEL_DIR"
+  if (-not $model) {
+    Write-Host "==> Voice notes: off (set AMAAN_STT_MODEL_DIR in .env to the Whisper model folder)" -ForegroundColor DarkGray
+    return
+  }
+  if (-not (Test-Path (Join-Path $model "config.json"))) {
+    Write-Warning "Voice notes: off. AMAAN_STT_MODEL_DIR='$model' has no config.json (not a Whisper model folder)."
+    return
+  }
+  if (-not (Wait-Healthy "http://127.0.0.1:$SttPort/health" 1)) {
+    $py = Get-SttPython
+    Write-Host "==> Starting the speech model ($(Split-Path $model -Leaf)) on :$SttPort" -ForegroundColor Cyan
+    # More models the website can switch to (AMAAN_STT_MORE_MODELS: folders separated by ;)
+    $extra = (Get-Setting "AMAAN_STT_MORE_MODELS") -split ";" | Where-Object { $_.Trim() } |
+             ForEach-Object { "--extra '$($_.Trim())'" }
+    $cmd = "`$Host.UI.RawUI.WindowTitle='Amaan voice :$SttPort'; & '$py' server.py --model '$model' $($extra -join ' ') --port $SttPort"
+    $p = Start-Process powershell -PassThru -WorkingDirectory (Join-Path $Root "stt") -ArgumentList @("-NoExit", "-Command", $cmd)
+    Set-Content -Path $SttPidFile -Value $p.Id
+  }
+  $env:AMAAN_STT_URL = "http://${hostName}:$SttPort"
+}
+
+function Stop-Voice {
+  if (Test-Path $SttPidFile) {
+    $id = "$(Get-Content $SttPidFile | Select-Object -First 1)".Trim()
+    if ($id) { Test-Native taskkill @("/T", "/F", "/PID", $id) | Out-Null }
+    Remove-Item $SttPidFile -Force
+  }
+}
+
 function Wait-Healthy([string]$url, [int]$seconds) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
@@ -176,6 +245,7 @@ switch ($Command) {
     Write-Host "==> Building and starting URL.vet ($($services -join ', '))" -ForegroundColor Cyan
     Invoke-Checked docker ((Get-UrlvetCompose) + @("up", "-d", "--build") + $services)
     Push-Location $Root
+    Start-Voice "host.docker.internal"
     $profileArgs = if ($WhatsApp) { @("--profile", "whatsapp") } else { @() }
     Write-Host "==> Building and starting Amaan$(if ($WhatsApp) { ' + WhatsApp bridge' }) (sandbox runtime: $env:AMAAN_SANDBOX_RUNTIME)" -ForegroundColor Cyan
     $files = @("-f", "docker-compose.yml")
@@ -192,6 +262,7 @@ switch ($Command) {
   }
 
   "down" {
+    Stop-Voice
     Push-Location $Root
     try { Invoke-Checked docker @("compose", "--profile", "whatsapp", "down") } finally { Pop-Location }
     if (Test-Path $UrlvetDir) { Set-SandboxRuntime; Invoke-Checked docker ((Get-UrlvetCompose) + @("down")) }
@@ -202,6 +273,7 @@ switch ($Command) {
     try { Invoke-Checked docker @("compose", "ps") } finally { Pop-Location }
     if (Test-Path $UrlvetDir) { Invoke-Checked docker ((Get-UrlvetCompose) + @("ps")) }
     try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:8000/health").Content } catch { Write-Warning "Amaan is not answering on :8000" }
+    try { "Voice: " + (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://127.0.0.1:$SttPort/health").Content } catch { Write-Host "Voice: speech model not running" }
   }
 
   "logs" {
@@ -226,7 +298,8 @@ switch ($Command) {
       Write-Warning "Starting the MOCK URL.vet on :8080. Its verdicts are FAKE. Never use it for the demo."
       Start-Window "MOCK URL.vet :8080" $backend "& '$py' -m uvicorn devtools.mock_urlvet:app --host 127.0.0.1 --port 8080"
     }
-    Start-Window "Amaan backend :8000" $backend "& '$py' -m uvicorn amaan.main:app --reload --host 127.0.0.1 --port 8000"
+    Start-Voice "127.0.0.1"
+    Start-Window "Amaan backend :8000" $backend "& '$py' -m uvicorn amaan.main:app --reload --reload-include 'arabizi_not_english.txt' --host 127.0.0.1 --port 8000"
     Start-Window "Amaan frontend :5173" (Join-Path $Root "frontend") "npm run dev"
     Start-Sleep 4
     Start-Process "http://localhost:5173"

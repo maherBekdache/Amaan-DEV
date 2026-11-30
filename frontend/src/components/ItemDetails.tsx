@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useI18n } from "../lib/i18n";
+import { useToast } from "../lib/toast";
+import Icon from "./Icon";
 import type { AnalyzedItem, Signal, SourceResult } from "../types";
 import { LabelChip, RiskBadge, SEVERITY_DOT } from "./badges";
 
@@ -13,37 +16,41 @@ const SOURCE_TEXT: Record<string, string> = {
   text: "found in text", html_link: "link target", uri_list: "dropped link", qr: "from QR code",
 };
 
-function SignalRow({ s }: { s: Signal }) {
+function SignalRow({ s: raw }: { s: Signal }) {
+  const { t, sig } = useI18n();
+  const s = sig(raw);
   return (
     <li className="flex gap-2 py-1.5">
       <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${SEVERITY_DOT[s.severity]}`} title={s.severity} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-medium">{s.title}</span>
+          <span className="font-medium" dir="auto">{s.title}</span>
           <LabelChip label={s.label} />
-          <span className="text-[11px] text-slate-400">via {s.source === "urlvet" ? "URL.vet" : s.source === "amaan" ? "Amaan" : s.source}</span>
+          <span className="text-xs text-subtle">{t("via {source}", { source: s.source === "urlvet" ? "URL.vet" : s.source === "amaan" ? t("Amaan") : s.source === "ai" ? t("AI") : s.source })}</span>
         </div>
-        {s.detail && <p className="text-sm text-slate-600" dir="auto">{s.detail}</p>}
+        {s.detail && <p className="text-sm text-muted" dir="auto">{s.detail}</p>}
       </div>
     </li>
   );
 }
 
 function ScoreBar({ score }: { score: number }) {
-  const color = score < 30 ? "bg-red-500" : score < 65 ? "bg-amber-500" : "bg-emerald-500";
+  const { t } = useI18n();
+  const color = score < 30 ? "bg-danger" : score < 65 ? "bg-warning" : "bg-success";
   return (
-    <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-200" title={`${score}/100 (higher is safer)`}>
+    <div className="h-2 w-40 max-w-full overflow-hidden rounded-full bg-sunken" title={t("{score}/100 (higher is safer)", { score })}>
       <div className={`h-full ${color}`} style={{ width: `${Math.max(3, score)}%` }} />
     </div>
   );
 }
 
 function Reasons({ title, items, tone }: { title: string; items: string[]; tone: string }) {
+  const { t } = useI18n();
   if (!items.length) return null;
   return (
     <div>
-      <p className={`text-xs font-semibold uppercase tracking-wide ${tone}`}>{title}</p>
-      <ul className="ml-4 list-disc text-sm text-slate-700">
+      <p className={`text-xs font-semibold uppercase tracking-wide ${tone}`}>{t(title)}</p>
+      <ul className="ms-4 list-disc text-sm text-ink" dir="ltr">
         {items.map((r, i) => <li key={i}>{r}</li>)}
       </ul>
     </div>
@@ -51,68 +58,73 @@ function Reasons({ title, items, tone }: { title: string; items: string[]; tone:
 }
 
 const VERDICT_CHIP: Record<string, [string, string]> = {
-  malicious: ["Flagged", "bg-red-100 text-red-800"],
-  suspicious: ["Suspicious", "bg-amber-100 text-amber-900"],
-  clean: ["Nothing found", "bg-emerald-100 text-emerald-800"],
-  unknown: ["No data", "bg-slate-100 text-slate-600"],
+  malicious: ["Flagged", "bg-danger-soft text-danger-ink"],
+  suspicious: ["Suspicious", "bg-warning-soft text-warning-ink"],
+  clean: ["Nothing found", "bg-success-soft text-success-ink"],
+  unknown: ["No data", "bg-sunken text-muted"],
 };
 
 function chip(r: SourceResult): [string, string] {
   if (r.status === "ok") return VERDICT_CHIP[r.verdict];
-  if (r.status === "not_configured") return ["Not set up", "bg-slate-50 text-slate-400"];
-  if (r.status === "rate_limited") return ["Limit reached", "bg-slate-100 text-slate-600"];
-  return ["Couldn't check", "bg-slate-100 text-slate-600"];
+  if (r.status === "not_configured") return ["Not set up", "bg-surface-2 text-subtle"];
+  if (r.status === "rate_limited") return ["Limit reached", "bg-sunken text-muted"];
+  return ["Couldn't check", "bg-sunken text-muted"];
 }
 
 /** Multi-source results, VirusTotal-style: one row per source. */
 function Sources({ sources }: { sources: SourceResult[] }) {
+  const { t } = useI18n();
   if (!sources.length) return null;
   const checked = sources.filter((r) => r.status === "ok");
   const flagged = checked.filter((r) => r.verdict === "malicious" || r.verdict === "suspicious");
   return (
-    <div className="rounded-lg bg-slate-50 p-3">
+    <div className="rounded-md border border-line bg-surface-2 p-3">
       <p className="text-sm font-semibold">
-        Security sources: {flagged.length} of {checked.length} flagged it
-        <span className="ml-2 text-xs font-normal text-slate-500">(each source sees only the link)</span>
+        {t("Security sources: {n} of {total} flagged it", { n: flagged.length, total: checked.length })}
+        <span className="ms-2 text-xs font-normal text-muted">{t("(each source sees only the link)")}</span>
       </p>
-      <table className="mt-2 w-full text-sm">
+      <div className="-mx-3 overflow-x-auto px-3">
+      <table className="data-table mt-2 min-w-[420px]">
+        <thead><tr><th>{t("Source")}</th><th>{t("Result")}</th><th>{t("Details")}</th></tr></thead>
         <tbody>
           {sources.map((r) => {
             const [text, cls] = chip(r);
             return (
-              <tr key={r.source} className="border-t border-slate-200/70">
-                <td className="py-1 pr-3 font-medium">{r.source}</td>
-                <td className="py-1 pr-3"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${cls}`}>{text}</span></td>
-                <td className="py-1 text-xs text-slate-500">{r.detail}</td>
+              <tr key={r.source}>
+                <td className="font-medium">{r.source}</td>
+                <td><span className={`badge ${cls}`}>{t(text)}</span></td>
+                <td className="text-xs text-muted" dir="ltr">{r.detail}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
 
 /** Other sites' own rating of each link. Opened only when the user clicks one. */
 export function Lookups({ items }: { items: AnalyzedItem[] }) {
+  const { t } = useI18n();
   const links = items.filter((i) => i.lookups?.length).slice(0, 3);
   if (!links.length) return null;
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <h3 className="font-semibold">Check it yourself on other sites</h3>
-      <p className="mb-2 text-xs text-slate-500">
-        Each opens that site's rating of the link in a new tab. The site sees the link (not your message); the link itself is never opened.
+    <div className="card p-5 sm:p-6">
+      <h3 className="title-bar text-lg font-semibold">{t("Check it yourself on other sites")}</h3>
+      <p className="mb-3 mt-1 max-w-[70ch] text-sm text-muted">
+        {t("Each opens that site's rating of the link in a new tab. The site sees the link (not your message); the link itself is never opened.")}
       </p>
       {links.map((it) => (
         <div key={it.id} className="mb-2 last:mb-0">
-          {links.length > 1 && <p className="mb-1 break-all font-mono text-xs text-slate-600" dir="ltr">{it.display}</p>}
-          <ul className="grid gap-1 sm:grid-cols-2">
+          {links.length > 1 && <p className="mb-1 break-all font-mono text-xs text-muted" dir="ltr">{it.display}</p>}
+          <ul className="stagger grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {it.lookups!.map((l) => (
               <li key={l.id}>
                 <a href={l.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-                  className="block rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm hover:border-teal-400 hover:bg-teal-50">
-                  <span className="font-medium text-teal-800">{l.name} ↗</span>
-                  <span className="block text-xs text-slate-500">{l.about}</span>
+                  className="row-card block min-h-11 px-3 py-2 text-sm">
+                  <span className="flex items-center gap-1.5 font-medium text-primary-ink">{l.name} <Icon name="external" className="h-3.5 w-3.5" /></span>
+                  <span className="block text-xs text-muted">{t(l.about)}</span>
                 </a>
               </li>
             ))}
@@ -124,32 +136,35 @@ export function Lookups({ items }: { items: AnalyzedItem[] }) {
 }
 
 export function ItemCard({ item }: { item: AnalyzedItem }) {
+  const { t, summary } = useI18n();
+  const toast = useToast();
   const [open, setOpen] = useState(item.risk_level !== "Low");
   const [copied, setCopied] = useState(false);
   const uv = item.urlvet;
   return (
-    <div className="rounded-xl border border-slate-200 bg-white">
-      <button className="flex w-full items-start gap-3 p-3 text-left" onClick={() => setOpen(!open)}>
+    <div className="row-card">
+      <button className="flex w-full flex-wrap items-start gap-x-3 gap-y-1 p-3 text-start sm:flex-nowrap" onClick={() => setOpen(!open)} aria-expanded={open}>
         <RiskBadge level={item.risk_level} />
         <div className="min-w-0 flex-1">
           <p className="break-all font-mono text-sm" dir="ltr">{item.display}</p>
           {item.host && item.host_ascii && item.host !== item.host_ascii && (
-            <p className="text-xs text-slate-500" dir="ltr">Shown as {item.host}, real address {item.host_ascii}</p>
+            <p className="text-xs text-muted">{t("Shown as {shown}, real address {real}", { shown: item.host, real: item.host_ascii })}</p>
           )}
-          <p className="text-sm text-slate-600">{item.summary}</p>
+          <p className="text-sm text-muted" dir="auto">{summary(item)}</p>
         </div>
-        <span className="shrink-0 text-xs text-slate-400">
-          {KIND_TEXT[item.kind]} · {SOURCE_TEXT[item.source]} {open ? "▴" : "▾"}
+        <span className="flex shrink-0 items-center gap-1 text-xs text-subtle">
+          {t(KIND_TEXT[item.kind])} · {t(SOURCE_TEXT[item.source])}
+          <Icon name="chevron" className={`h-4 w-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
         </span>
       </button>
       {open && (
-        <div className="space-y-3 border-t border-slate-100 p-3">
+        <div className="space-y-3 border-t border-line p-3">
           {Object.keys(item.details).length > 0 && (
             <table className="text-sm">
               <tbody>
                 {Object.entries(item.details).map(([k, v]) => (
                   <tr key={k}>
-                    <td className="pr-3 align-top capitalize text-slate-500">{k}</td>
+                    <td className="pe-3 align-top capitalize text-muted">{t(k)}</td>
                     <td className="break-all" dir="auto">{v}</td>
                   </tr>
                 ))}
@@ -158,37 +173,37 @@ export function ItemCard({ item }: { item: AnalyzedItem }) {
           )}
 
           {uv && (
-            <div className="rounded-lg bg-slate-50 p-3">
+            <div className="rounded-md border border-line bg-surface-2 p-3">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-semibold">URL.vet</span>
                 {uv.mock && (
-                  <span className="rounded bg-fuchsia-100 px-1.5 text-[11px] font-bold text-fuchsia-800">MOCK: fake result</span>
+                  <span className="badge bg-saffron-soft text-saffron">{t("MOCK: fake result")}</span>
                 )}
                 {uv.status === "ok" ? (
                   <>
-                    <span className="text-sm">{uv.verdict ?? "No verdict"}</span>
+                    <span className="text-sm">{uv.verdict ?? t("No verdict")}</span>
                     {uv.final_score !== null && <ScoreBar score={uv.final_score} />}
                     {uv.final_score !== null && (
-                      <span className="text-xs text-slate-500">
-                        score {uv.final_score}/100 · trust {uv.trust_score ?? "?"} · risk {uv.risk_score ?? "?"}
+                      <span className="text-xs text-muted">
+                        {t("score {s}/100 · trust {tr} · risk {r}", { s: uv.final_score, tr: uv.trust_score ?? "?", r: uv.risk_score ?? "?" })}
                       </span>
                     )}
-                    {uv.incomplete && <span className="text-xs text-amber-700">some checks did not finish</span>}
+                    {uv.incomplete && <span className="text-xs text-warning-ink">{t("some checks did not finish")}</span>}
                   </>
                 ) : (
-                  <span className="text-sm text-amber-800">{uv.message}</span>
+                  <span className="text-sm text-warning-ink">{t(uv.message)}</span>
                 )}
-                {uv.elapsed_ms !== null && <span className="ml-auto text-xs text-slate-400">{(uv.elapsed_ms / 1000).toFixed(1)} s</span>}
+                {uv.elapsed_ms !== null && <span className="ms-auto text-xs text-subtle" dir="ltr">{(uv.elapsed_ms / 1000).toFixed(1)} s</span>}
               </div>
               {uv.status === "ok" && (
                 <div className="mt-2 space-y-2">
-                  <Reasons title="Red flags" items={uv.bad_reasons} tone="text-red-700" />
-                  <Reasons title="Good signs" items={uv.good_reasons} tone="text-emerald-700" />
-                  <Reasons title="Notes" items={uv.neutral_reasons} tone="text-slate-500" />
+                  <Reasons title="Red flags" items={uv.bad_reasons} tone="text-danger-ink" />
+                  <Reasons title="Good signs" items={uv.good_reasons} tone="text-success-ink" />
+                  <Reasons title="Notes" items={uv.neutral_reasons} tone="text-muted" />
                   {uv.redirect_chain.length > 1 && (
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Where it really goes</p>
-                      <ol className="ml-4 list-decimal break-all font-mono text-xs text-slate-700" dir="ltr">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Where it really goes")}</p>
+                      <ol className="ms-4 list-decimal break-all font-mono text-xs text-ink" dir="ltr">
                         {uv.redirect_chain.map((u, i) => <li key={i}>{u}</li>)}
                       </ol>
                     </div>
@@ -200,28 +215,28 @@ export function ItemCard({ item }: { item: AnalyzedItem }) {
 
           {item.browser?.screenshot && (
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                What the page looks like (opened in Amaan's browser sandbox, not on your device)
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                {t("What the page looks like (opened in Amaan's browser sandbox, not on your device)")}
               </p>
-              <img src={item.browser.screenshot} alt="Screenshot of the page, taken inside the sandbox"
-                className="mt-1 max-h-96 rounded-lg border border-slate-300" />
-              <p className="text-xs text-slate-500">A picture only. Do not type anything into the real page.</p>
+              <img src={item.browser.screenshot} alt={t("Screenshot of the page, taken inside the sandbox")}
+                className="mt-1 max-h-96 max-w-full rounded-lg border border-line-strong" />
+              <p className="text-xs text-muted">{t("A picture only. Do not type anything into the real page.")}</p>
             </div>
           )}
 
           {item.expansion?.status === "ok" && item.expansion.hops.length > 1 &&
             !(uv?.status === "ok" && uv.redirect_chain.length > 1) && (
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Where it really goes (followed in Amaan's sandbox, scripts not run)
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                {t("Where it really goes (followed in Amaan's sandbox, scripts not run)")}
               </p>
-              <ol className="ml-4 list-decimal break-all font-mono text-xs text-slate-700" dir="ltr">
+              <ol className="ms-4 list-decimal break-all font-mono text-xs text-ink" dir="ltr">
                 {item.expansion.hops.map((h, i) => (
-                  <li key={i}>{h.url}{h.via ? <span className="font-sans text-slate-400"> ({h.via})</span> : null}</li>
+                  <li key={i}>{h.url}{h.via ? <span className="font-sans text-subtle"> ({h.via})</span> : null}</li>
                 ))}
               </ol>
               {item.expansion.stopped && item.expansion.stopped !== "final page" && (
-                <p className="text-xs text-slate-500">Stopped: {item.expansion.stopped}</p>
+                <p className="text-xs text-muted">{t("Stopped: {why}", { why: t(item.expansion.stopped) })}</p>
               )}
             </div>
           )}
@@ -229,19 +244,23 @@ export function ItemCard({ item }: { item: AnalyzedItem }) {
           <Sources sources={item.sources ?? []} />
 
           {item.signals.length > 0 && (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line">
               {item.signals.map((s, i) => <SignalRow key={i} s={s} />)}
             </ul>
           )}
 
           {item.kind === "url" && (
             <button
-              className="text-xs text-teal-700 hover:underline"
+              className="btn btn-ghost btn-sm text-primary-ink"
               onClick={() => {
-                navigator.clipboard?.writeText(item.display).then(() => setCopied(true), () => {});
+                navigator.clipboard?.writeText(item.display).then(() => {
+                  setCopied(true);
+                  toast(t("Copied (defanged)"));
+                }, () => {});
               }}
             >
-              {copied ? "Copied (defanged)" : "Copy defanged link"}
+              <span key={String(copied)} className="animate-pop"><Icon name={copied ? "check" : "copy"} className="h-4 w-4" /></span>
+              {t(copied ? "Copied (defanged)" : "Copy defanged link")}
             </button>
           )}
         </div>

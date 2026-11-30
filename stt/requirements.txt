@@ -1,0 +1,10 @@
+# Speech-to-text server (stt/server.py). torch is installed first by scripts/amaan.ps1 from the
+# CUDA 12.8 index (works without a GPU too, just slower).
+transformers>=4.45,<5
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+numpy
+soundfile
+onnxruntime>=1.17
+scipy

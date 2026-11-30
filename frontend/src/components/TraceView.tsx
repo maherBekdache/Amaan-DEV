@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/i18n";
 import type { AnalyzedItem, Evidence } from "../types";
 
 // Trace view (LINK_SECURITY.md section 2): for each link, what every layer received and passed on,
@@ -105,50 +106,49 @@ function rowsFor(item: AnalyzedItem, ev: Evidence): Row[] {
 }
 
 export default function TraceView({ ev }: { ev: Evidence }) {
+  const { t } = useI18n();
   const links = ev.items.filter((i) => i.kind === "url");
   if (!links.length) return null;
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-      <p className="text-xs text-slate-600">
-        <b>L1 Intake:</b> {ev.input_type === "text" ? "text" : "an image"}. The web app sends it to Amaan on this
-        computer only; the phone app sends only the links. <b>L2</b> found {links.length} link
-        {links.length === 1 ? "" : "s"}
-        {links.some((l) => l.signals.some((s) => s.id === "hidden_redirect")) ? ", including one hidden inside another link" : ""}. Only the sandbox rows
-        contacted a link.
+    <div className="space-y-3 rounded-xl border border-line bg-surface p-3">
+      <p className="text-xs text-muted">
+        {t("L1 Intake: the web app sends what you checked to Amaan on this computer only; the phone app sends only the links. L2 found {n} link(s). Only the sandbox rows contacted a link.", { n: links.length })}
+        {links.some((l) => l.signals.some((s) => s.id === "hidden_redirect")) ? " " + t("One link was hidden inside another link.") : ""}
       </p>
       {links.map((item) => (
         <div key={item.id}>
-          <p className="break-all font-mono text-xs font-semibold text-slate-700" dir="ltr">{item.display}</p>
-          <table className="mt-1 w-full table-fixed text-left text-xs">
-            <thead className="text-slate-500">
+          <p className="break-all font-mono text-xs font-semibold text-ink" dir="ltr">{item.display}</p>
+          <div className="-mx-3 overflow-x-auto px-3">
+          <table className="mt-1 w-full min-w-[560px] table-fixed text-start text-xs">
+            <thead className="text-muted">
               <tr>
-                <th className="w-1/5 py-1 pr-2">Layer</th>
-                <th className="w-1/5 pr-2">Received</th>
-                <th className="pr-2">Passed on</th>
-                <th className="w-20">Opened the link?</th>
+                <th className="w-1/5 py-1 pe-2 text-start">{t("Layer")}</th>
+                <th className="w-1/5 pe-2 text-start">{t("Received")}</th>
+                <th className="pe-2 text-start">{t("Passed on")}</th>
+                <th className="w-24 text-start">{t("Opened the link?")}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 align-top">
+            <tbody className="divide-y divide-line align-top">
               {rowsFor(item, ev).map((r) => (
                 <tr key={r.layer}>
-                  <td className="py-1 pr-2">
-                    <span className="font-medium">{r.layer}</span>
-                    <span className="block text-slate-400">{r.where}</span>
+                  <td className="py-1 pe-2">
+                    <span className="font-medium">{t(r.layer)}</span>
+                    <span className="block text-subtle">{t(r.where)}</span>
                   </td>
-                  <td className="break-all py-1 pr-2 font-mono" dir="ltr">{r.got}</td>
-                  <td className="py-1 pr-2">
-                    <ul className="break-all">{r.gave.map((g, i) => <li key={i}>{g}</li>)}</ul>
+                  <td className="break-all py-1 pe-2 font-mono" dir="ltr">{t(r.got)}</td>
+                  <td className="py-1 pe-2">
+                    <ul className="break-all" dir="ltr">{r.gave.map((g, i) => <li key={i}>{g}</li>)}</ul>
                   </td>
-                  <td className="py-1">{r.touched === "sandbox" ? "yes, in the sandbox" : "no"}</td>
+                  <td className="py-1">{t(r.touched === "sandbox" ? "yes, in the sandbox" : "no")}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       ))}
-      <p className="text-xs text-slate-500">
-        <b>L8 AI summary</b> (on request): gets these findings; it gets the message only if the model runs on this
-        computer, and it cannot change the verdict.
+      <p className="text-xs text-muted">
+        {t("L8 AI summary: gets these findings; it gets the message only if the model runs on this computer. It can raise the verdict, never lower it.")}
       </p>
     </div>
   );

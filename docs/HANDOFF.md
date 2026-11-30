@@ -290,3 +290,20 @@ Details: `docs/MOBILE_PERMISSIONS.md`, `docs/FUTURE.md`, `docs/DECISIONS.md` (D1
   logins and brand/title mismatch; screenshot in the web app; CI checks it live (runc and gVisor).
 - **Still to do:** check on Windows (`docs/TESTING.md` section 4); Firecracker trial in spring;
   logo comparison in L6.
+
+## 12. Update, 29 Nov 2026: one system, Arabic, voice notes everywhere
+- **One verdict (D21):** rules first; the AI card and the cloned-voice check can raise it, never lower it,
+  and each raise is a labelled reason. The AI's label can no longer disagree with its own words
+  (`backend/amaan/ai/consistency.py`): this fixed the "warning text under a green verdict" bug.
+- **One AI card for voice notes (D22):** summary + scam % + type in one call that also sees the clone check.
+  `/ai/intent` is now only for live microphone mode.
+- **WhatsApp voice notes:** live alerts and chat exports (.zip with media) are transcribed, clone-checked and
+  analyzed by the AI (`scoring/combine.py: check_voice`). Without `AMAAN_STT_MODEL_DIR` they are reported
+  as not checked.
+- **Arabic:** English / العربية switch in the web app (header) and the phone app (EN / ع), right-to-left
+  layout, translated rule texts (`packages/core/src/localize.ts`, test `packages/core/test/localize.test.ts`)
+  and Arabic AI answers. Web UI strings: `frontend/src/lib/i18n.ar.ts`; phone: `app/src/i18n.ar.ts`.
+- **Design:** fixed navigation bar (full links on large screens, four-tab bar on phones and tablets),
+  action tiles, line icons (`frontend/src/components/Icon.tsx`), hover and press effects, sections that
+  fade in and out while scrolling (`components/Reveal.tsx`, off with "reduce motion"). Phone app: sticky
+  header with tabs, tiles, fade-in results.

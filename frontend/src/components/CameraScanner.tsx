@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
+import { useI18n } from "../lib/i18n";
 
 interface Props {
   onCapture: (frame: Blob) => void;
@@ -15,6 +16,7 @@ interface Props {
  * decoded here is opened or followed.
  */
 export default function CameraScanner({ onCapture, onClose }: Props) {
+  const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
@@ -111,48 +113,48 @@ export default function CameraScanner({ onCapture, onClose }: Props) {
   }, [deviceId, captureFrame, stop]);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-black/90 p-3 text-white">
+    <div className="rounded-2xl border border-line bg-black/90 p-3 text-white">
       {error ? (
-        <p className="p-6 text-center text-sm">{error}</p>
+        <p className="p-6 text-center text-sm">{t(error)}</p>
       ) : (
-        <div className="relative mx-auto aspect-video max-h-[360px] overflow-hidden rounded-xl bg-black">
+        <div className="relative mx-auto aspect-[4/3] max-h-[60vh] overflow-hidden rounded-xl bg-black sm:aspect-video sm:max-h-[360px]">
           <video ref={videoRef} className="h-full w-full object-contain" muted playsInline />
-          <div className="pointer-events-none absolute inset-[18%] rounded-xl border-2 border-teal-300/80" />
+          <div className="pointer-events-none absolute inset-[18%] rounded-xl border-2 border-primary/80" />
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-        <span className="mr-auto text-slate-300">{error ? "" : status}</span>
+        <span className="me-auto text-subtle">{error ? "" : t(status)}</span>
         {devices.length > 1 && (
           <select
-            className="rounded-md bg-slate-800 px-2 py-1"
+            className="rounded-md bg-ink/80 px-2 py-1"
             value={deviceId ?? ""}
             onChange={(e) => setDeviceId(e.target.value || undefined)}
           >
-            <option value="">Default camera</option>
+            <option value="">{t("Default camera")}</option>
             {devices.map((d, i) => (
               <option key={d.deviceId} value={d.deviceId}>
-                {d.label || `Camera ${i + 1}`}
+                {d.label || t("Camera {n}", { n: i + 1 })}
               </option>
             ))}
           </select>
         )}
         {!error && (
           <button
-            className="rounded-md bg-teal-600 px-3 py-1 font-medium hover:bg-teal-500"
+            className="rounded-md bg-primary px-3 py-1 font-medium hover:bg-primary"
             onClick={captureFrame}
-            title="Send the current frame (e.g. several QR codes in view)"
+            title={t("Send the current frame (e.g. several QR codes in view)")}
           >
-            Capture now
+            {t("Capture now")}
           </button>
         )}
         <button
-          className="rounded-md bg-slate-700 px-3 py-1 hover:bg-slate-600"
+          className="rounded-md bg-ink/80 px-3 py-1 hover:bg-slate-600"
           onClick={() => {
             stop();
             onClose();
           }}
         >
-          Close camera
+          {t("Close camera")}
         </button>
       </div>
     </div>

@@ -21,13 +21,17 @@ MAX_IMAGES = 15
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_TOTAL_UNZIPPED = 80 * 1024 * 1024  # zip-bomb guard
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp")
+MAX_VOICE_NOTES = 10  # each one is transcribed and checked by the AI, a few seconds each
+MAX_VOICE_BYTES = 10 * 1024 * 1024
+AUDIO_EXT = (".opus", ".ogg", ".m4a", ".mp3", ".aac", ".amr", ".wav")
 
 _DATE = r"\d{1,4}[./-]\d{1,2}[./-]\d{1,4}"
 _TIME = r"\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s?[APap]\.?\s?[Mm]\.?)?"
 _IOS = re.compile(rf"^\[({_DATE}),?\s({_TIME})\]\s(.+?):\s(.*)$")
 _ANDROID = re.compile(rf"^({_DATE}),?\s({_TIME})\s[-–]\s(.+?):\s(.*)$")
 _SYSTEM = re.compile(rf"^\[?({_DATE}),?\s({_TIME})\]?\s[-–]?\s?[^:]+$")  # "… - Messages are end-to-end encrypted"
-_ATTACHED = re.compile(r"<attached:\s*([^>]+)>|(\S+\.(?:jpe?g|png|webp))\s*\(file attached\)", re.IGNORECASE)
+_ATTACHED = re.compile(r"<attached:\s*([^>]+)>|(\S+\.(?:jpe?g|png|webp|opus|ogg|m4a|mp3|aac|amr|wav))\s*\(file attached\)",
+                       re.IGNORECASE)
 _INVISIBLE = dict.fromkeys(map(ord, "‎‏‪‫‬"), None)
 
 
@@ -51,6 +55,8 @@ class ChatExport:
     messages: list[ChatMessage]
     images: dict[str, bytes]  # file name -> bytes (only images referenced or present, capped)
     skipped_images: int = 0
+    voice: dict[str, bytes] = field(default_factory=dict)  # voice notes (.opus), newest first, capped
+    skipped_voice: int = 0
 
 
 def _clean(line: str) -> str:
@@ -115,8 +121,14 @@ def _load_zip(name: str, data: bytes) -> ChatExport:
     candidates = [i for i in infos if i.filename.lower().endswith(IMAGE_EXT) and i.file_size <= MAX_IMAGE_BYTES]
     candidates.sort(key=lambda i: i.filename.rsplit("/", 1)[-1].lower() not in referenced)  # referenced first
     images = {i.filename.rsplit("/", 1)[-1]: zf.read(i) for i in candidates[:MAX_IMAGES]}
+
+    # Voice notes are named PTT-YYYYMMDD-WA0001.opus: sorting by name puts the newest first.
+    audio = [i for i in infos if i.filename.lower().endswith(AUDIO_EXT) and 0 < i.file_size <= MAX_VOICE_BYTES]
+    audio.sort(key=lambda i: i.filename.rsplit("/", 1)[-1].lower(), reverse=True)
+    voice = {i.filename.rsplit("/", 1)[-1]: zf.read(i) for i in audio[:MAX_VOICE_NOTES]}
     return ChatExport(title=_title(chat_txt.filename.rsplit("/", 1)[-1]), messages=messages,
-                      images=images, skipped_images=max(0, len(candidates) - MAX_IMAGES))
+                      images=images, skipped_images=max(0, len(candidates) - MAX_IMAGES),
+                      voice=voice, skipped_voice=max(0, len(audio) - MAX_VOICE_NOTES))
 
 
 def _title(filename: str) -> str:

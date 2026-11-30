@@ -1,4 +1,8 @@
-import type { AIOpinion, Evidence, Health, ImportReport, Pairing, WaAlert, WaChat, WaPolicy, WaStatus } from "../types";
+import type {
+  AIOpinion, ArabiziEngine, ArabiziResult, CloneDetection, Evidence, Health, ImportReport, Pairing, ScamIntent, WaAlert, WaChat, WaPolicy, WaStatus,
+} from "../types";
+
+import type { Lang } from "./i18n";
 
 // Same origin only: the backend serves this app (CSP connect-src 'self').
 
@@ -40,13 +44,28 @@ export function analyzeImage(file: Blob, source: "image" | "camera", name = "upl
   return call<Evidence>("/analyze/image", { method: "POST", body: form });
 }
 
+export function analyzeVoice(file: File, model = ""): Promise<Evidence> {
+  const form = new FormData();
+  form.append("file", file, file.name || "voice.ogg");
+  form.append("model", model);
+  return call<Evidence>("/analyze/voice", { method: "POST", body: form });
+}
+
+export function detectVoiceClone(audio: Blob, name: string, live = false, signal?: AbortSignal): Promise<CloneDetection> {
+  const form = new FormData();
+  form.append("file", audio, name);
+  form.append("live", String(live));
+  return call<CloneDetection>("/analyze/voice/clone", { method: "POST", body: form, signal });
+}
+
 export const getHealth = (): Promise<Health | null> => call<Health>("/health").catch(() => null);
 
 export const getPairing = (): Promise<Pairing> => call<Pairing>("/phone/pairing");
 
-export function importChat(file: File): Promise<ImportReport> {
+export function importChat(file: File, lang: Lang = "en"): Promise<ImportReport> {
   const form = new FormData();
   form.append("file", file, file.name);
+  form.append("lang", lang);
   return call<ImportReport>("/import/chat", { method: "POST", body: form });
 }
 
@@ -61,6 +80,26 @@ export const wa = {
   clearAlerts: () => call<{ cleared: boolean }>("/whatsapp/alerts", { method: "DELETE" }),
 };
 
-export function explain(evidence: Evidence, text?: string): Promise<AIOpinion> {
-  return call<AIOpinion>("/ai/explain", json("POST", { evidence, text, open_page: true }));
+/** Live mode: one spoken phrase -> its text ("" when nobody spoke). */
+export async function transcribePhrase(wav: Blob, model = ""): Promise<string> {
+  const form = new FormData();
+  form.append("file", wav, "phrase.wav");
+  form.append("model", model);
+  return (await call<{ text: string }>("/analyze/transcribe", { method: "POST", body: form })).text;
+}
+
+/** Live mode only: a fast scam estimate from the words said so far. */
+export function scamIntent(text: string, lang: Lang = "en"): Promise<ScamIntent> {
+  return call<ScamIntent>("/ai/intent", json("POST", { text, lang }));
+}
+
+/** The AI card. For a voice note (evidence.input_type "voice") it also gives the scam percentage,
+ *  and it is told the cloned-voice result. */
+export function explain(evidence: Evidence, text?: string, lang: Lang = "en", clone?: CloneDetection | null): Promise<AIOpinion> {
+  return call<AIOpinion>("/ai/explain", json("POST", { evidence, text, open_page: true, lang, clone: clone ?? null }));
+}
+
+export function arabizi(text: string, engine: ArabiziEngine = "auto", signal?: AbortSignal): Promise<ArabiziResult> {
+  const safeEngine: ArabiziEngine = engine === "ai" || engine === "rules" ? engine : "auto";
+  return call<ArabiziResult>("/analyze/arabizi", { ...json("POST", { text, engine: safeEngine }), signal });
 }

@@ -7,8 +7,9 @@ evidence it is (automated indicator vs. community report vs. verified).
 
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 from amaan.lookups import Lookup
 from amaan.reputation.base import SourceResult
@@ -50,6 +51,7 @@ class InputType(str, Enum):
     text = "text"
     image = "image"
     camera = "camera"
+    voice = "voice"  # an uploaded voice note, checked through its transcript
 
 
 class ItemKind(str, Enum):
@@ -162,6 +164,57 @@ class AnalyzedItem(BaseModel):
     lookups: list[Lookup] = Field(default=[], description="Links: look this link up yourself on other sites")
 
 
+class CloneWindow(BaseModel):
+    start: FiniteFloat
+    end: FiniteFloat
+    score: FiniteFloat | None
+
+
+class CloneDetection(BaseModel):
+    verdict: Literal["LIKELY REAL", "LIKELY FAKE", "UNCERTAIN", "TOO SHORT", "NO SPEECH"]
+    duration: FiniteFloat
+    threshold: FiniteFloat
+    margin: FiniteFloat
+    windows: list[CloneWindow]
+
+
+class AIOpinion(BaseModel):
+    """The AI card (ai/reasoner.py). Voice notes also get the scam estimate (scam_*), in the same answer.
+    Its level can raise the verdict, never lower it (scoring/combine.py)."""
+
+    available: bool
+    provider: str = ""
+    model: str = ""
+    risk: str | None = None  # low | medium | high (voice notes: from scam_verdict)
+    summary: str = ""
+    red_flags: list[str] = []
+    advice: str = ""
+    scam_verdict: str | None = None  # voice notes: scam | suspicious | not_scam
+    scam_probability: int | None = None  # voice notes: 0-100, always inside the band of scam_verdict
+    scam_type: str | None = None  # voice notes: money_request, verification_code, ...
+    read_message: bool = False  # the model saw the message text (local model only)
+    voice_checked: bool = False  # the model was given the cloned-voice check
+    page_checked: bool = False  # the sandbox followed the link for this summary
+    page_note: str = ""
+    elapsed_ms: int = 0
+    message: str = ""
+
+
+class ScamIntent(BaseModel):
+    """Live mode only: a fast scam estimate from the words said so far (ai/intent.py)."""
+
+    available: bool
+    provider: str = ""
+    model: str = ""
+    scam_probability: int | None = None  # 0-100, always inside the band of `verdict`
+    verdict: str | None = None  # scam | suspicious | not_scam
+    scam_type: str | None = None
+    reasons: list[str] = []
+    summary: str = ""
+    elapsed_ms: int = 0
+    message: str = ""
+
+
 class Evidence(BaseModel):
     input_type: InputType
     analyzed_at: datetime
@@ -172,6 +225,12 @@ class Evidence(BaseModel):
     explanation: str
     warnings: list[str] = []
     stats: dict[str, int | float | str] = {}
+    transcript: str | None = Field(default=None, description="Voice notes: what the speech model heard")
+    clone: CloneDetection | None = Field(default=None, description="Voice notes: the cloned-voice check")
+    ai: AIOpinion | None = Field(default=None, description="Voice notes checked on the server (WhatsApp): the AI card")
+
+
+Lang = Literal["en", "ar"]
 
 
 class TextRequest(BaseModel):
@@ -188,12 +247,15 @@ class HealthResponse(BaseModel):
     ai: dict[str, object] = {}
     expander: dict[str, object] = {}
     browser: dict[str, object] = {}
+    stt: dict[str, object] = {}
 
 
 class ExplainRequest(BaseModel):
     evidence: "Evidence"
     text: str | None = Field(default=None, max_length=5000, description="The message, for context (optional)")
     open_page: bool = Field(default=True, description="Let the sandbox follow the first link first (expansion worker)")
+    lang: Lang = Field(default="en", description="Language the AI writes its answer in")
+    clone: CloneDetection | None = Field(default=None, description="Voice notes: the cloned-voice check, for the AI")
 
 
 class ImportFinding(BaseModel):
@@ -214,6 +276,7 @@ class ImportReport(BaseModel):
     links_found: int
     links_checked: int
     images_checked: int
+    voice_checked: int = 0
     findings: list[ImportFinding]
     warnings: list[str] = []
     stats: dict[str, int | float | str] = {}

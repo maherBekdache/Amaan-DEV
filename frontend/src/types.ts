@@ -3,7 +3,7 @@
 export type RiskLevel = "Low" | "Medium" | "High";
 export type EvidenceLabel = "automated_indicator" | "community_report" | "verified";
 export type Severity = "info" | "good" | "low" | "medium" | "high";
-export type InputType = "text" | "image" | "camera";
+export type InputType = "text" | "image" | "camera" | "voice";
 export type ItemKind = "url" | "wifi" | "tel" | "sms" | "mailto" | "geo" | "text";
 export type ItemSource = "text" | "html_link" | "uri_list" | "qr";
 export type UrlVetStatus = "ok" | "unavailable" | "timeout" | "rate_limited" | "rejected" | "error" | "skipped";
@@ -118,6 +118,42 @@ export interface Evidence {
   explanation: string;
   warnings: string[];
   stats: Record<string, number | string>;
+  transcript?: string | null; // voice notes: what the speech model heard
+  clone?: CloneDetection | null; // voice notes checked on the server (WhatsApp): the cloned-voice check
+  ai?: AIOpinion | null; // voice notes checked on the server (WhatsApp): the AI card
+}
+
+export interface CloneWindow {
+  start: number;
+  end: number;
+  score: number | null;
+}
+
+export interface CloneDetection {
+  verdict: "LIKELY REAL" | "LIKELY FAKE" | "UNCERTAIN" | "TOO SHORT" | "NO SPEECH";
+  duration: number;
+  threshold: number;
+  margin: number;
+  windows: CloneWindow[];
+}
+
+export interface CloneCheck {
+  result?: CloneDetection;
+  loading?: boolean;
+  error?: string;
+}
+
+export interface ScamIntent {
+  available: boolean;
+  provider: string;
+  model: string;
+  scam_probability: number | null; // 0-100
+  verdict: "scam" | "suspicious" | "not_scam" | null;
+  scam_type: string | null;
+  reasons: string[];
+  summary: string;
+  elapsed_ms: number;
+  message: string;
 }
 
 export interface Health {
@@ -128,6 +164,7 @@ export interface Health {
   ai?: { available: boolean; model: string | null; provider: string | null };
   expander?: { enabled: boolean; reachable: boolean };
   browser?: { enabled: boolean; reachable: boolean };
+  stt?: { enabled: boolean; reachable: boolean; ready: boolean; model?: string | null; models?: string[] };
 }
 
 export interface Pairing {
@@ -146,7 +183,11 @@ export interface AIOpinion {
   summary: string;
   red_flags: string[];
   advice: string;
+  scam_verdict?: "scam" | "suspicious" | "not_scam" | null; // voice notes: same answer, scam estimate
+  scam_probability?: number | null; // voice notes: 0-100, inside the band of scam_verdict
+  scam_type?: string | null;
   read_message: boolean;
+  voice_checked?: boolean; // the AI was given the cloned-voice check
   page_checked: boolean;
   page_note: string;
   elapsed_ms: number;
@@ -171,6 +212,7 @@ export interface ImportReport {
   links_found: number;
   links_checked: number;
   images_checked: number;
+  voice_checked?: number;
   findings: ImportFinding[];
   warnings: string[];
 }
@@ -214,3 +256,23 @@ export interface WaAlert {
   evidence: Evidence;
   call_id?: string | null;
 }
+
+export interface ArabiziWord {
+  src: string;
+  out: string;
+  source: "lexicon" | "rules" | "english";
+  alternatives: string[];
+}
+
+export interface ArabiziResult {
+  arabic: string;
+  parts: { text: string; word: number | null }[];
+  words: ArabiziWord[];
+  engine: "ai" | "rules";
+  ai_available: boolean;
+  flags: string[];
+  uncertain: { word: string; guess: string; confidence: number }[];
+  confidence: number | null;
+}
+
+export type ArabiziEngine = "auto" | "ai" | "rules";

@@ -6,3 +6,4 @@ export * from "./cues";
 export * from "./analyze";
 export * from "./chat";
 export * from "./lookups";
+export * from "./localize";

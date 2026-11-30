@@ -7,5 +7,7 @@ third_party
 docs
 app
 packages
+!packages/core/src/localize.ts
 samples
+stt
 .git

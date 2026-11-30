@@ -1,0 +1,15 @@
+# Lebanese Arabizi words that are ALSO in the English dictionary. These always get converted to Arabic.
+# Several words per line, separated by spaces. Lines starting with # are ignored.
+# Edit freely: the backend reads this file when it starts (dev mode reloads it on save).
+
+# pronouns / people
+ana enta inta ente inte enti inti houwe huwe hiye hiyye hene hinne nehna mama baba
+# little words
+ma la laa ya fi w wa o ou aw b bi bel bil fel fil wel el al il l min mn men mni law lau
+hal hon hun honik hunik hek heik hayk hay hayda hayde hedi heda shu sho shou chou shi chi
+mesh mish msh mech kif keef kifak kifik leh lesh leish wen wein wayn ken kenet kenit kel kell kil
+bas bass bade badde baddi bede bidde biddi badna baddak baddik inno enno eno ino yani yaani
+eh ah aah eih ahh tab tayeb tayyeb akid akeed kamen kaman bokra bukra lyom elyom hala halla sah
+ktir kter kteer shway shwe shwayye lak lek fik fiki fiye fina
+# greetings / expressions
+allah wallah walla yalla yala inshallah mashallah habibi habibti habibe ahla ahlan marhaba salam khalas

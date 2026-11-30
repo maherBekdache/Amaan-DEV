@@ -18,6 +18,10 @@ import httpx
 from amaan.config import Settings, is_local_url
 
 
+# Our JSON answers are ~100-300 tokens; the cap stops a runaway answer from holding the GPU for minutes.
+MAX_ANSWER_TOKENS = 800
+
+
 class LLMUnavailable(RuntimeError):
     pass
 
@@ -70,6 +74,9 @@ class _Base:
     async def _post(self, path: str, body: dict) -> dict:
         try:
             r = await self._client.post(path, json=body)
+        except httpx.TimeoutException:
+            raise LLMUnavailable(f"The AI ({self.model}) took too long to answer. It may be out of GPU memory: "
+                                 "close other GPU-heavy apps, or restart Ollama.") from None
         except httpx.HTTPError as e:
             raise LLMUnavailable(f"{self.name} not reachable ({type(e).__name__})") from None
         if r.status_code != 200:
@@ -108,7 +115,7 @@ class OllamaProvider(_Base):
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "format": schema,  # Ollama structured outputs: the reply must match this JSON schema
             "stream": False,
-            "options": {"temperature": 0.1},
+            "options": {"temperature": 0.1, "num_predict": MAX_ANSWER_TOKENS},
         })
         return _parse((body.get("message") or {}).get("content"))
 
@@ -130,6 +137,7 @@ class OpenAICompatibleProvider(_Base):
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "response_format": {"type": "json_schema", "json_schema": {"name": "amaan_summary", "schema": schema}},
             "temperature": 0.1,
+            "max_tokens": MAX_ANSWER_TOKENS,
         })
         try:
             content = body["choices"][0]["message"]["content"]

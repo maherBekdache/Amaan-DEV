@@ -85,13 +85,16 @@ export interface AIOpinion {
   summary: string;
   red_flags: string[];
   advice: string;
+  scam_verdict?: "scam" | "suspicious" | "not_scam" | null; // voice notes (WhatsApp, checked on the computer)
+  scam_probability?: number | null;
+  scam_type?: string | null;
   page_note: string;
   message: string;
 }
 
 /** AI summary from the computer's model (the phone sends findings only, see ai.ts). */
-export async function explain(p: Pairing, evidence: object): Promise<AIOpinion> {
-  const res = await call(p, "/gateway/ai/explain", { method: "POST", body: JSON.stringify({ evidence, open_page: true }) }, 120_000);
+export async function explain(p: Pairing, evidence: object, lang: "en" | "ar" = "en"): Promise<AIOpinion> {
+  const res = await call(p, "/gateway/ai/explain", { method: "POST", body: JSON.stringify({ evidence, open_page: true, lang }) }, 120_000);
   return res.json();
 }
 
@@ -103,7 +106,7 @@ export interface WaAlert {
   sender: string;
   kind: string;
   text: string;
-  evidence: { risk_level: RiskLevel; signals: Signal[]; items: ServerItem[] };
+  evidence: { risk_level: RiskLevel; signals: Signal[]; items: ServerItem[]; ai?: AIOpinion | null };
 }
 export interface WaLive {
   status: { enabled: boolean; state?: string; selected?: number; mode?: string; error?: string | null; checked_total?: number };

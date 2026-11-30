@@ -55,6 +55,17 @@ export function addToHistory(ev: Evidence): HistoryEntry[] {
   return next.slice(0, MAX);
 }
 
+/** The AI or the voice check raised a verdict after it was saved: keep the higher level. */
+export function raiseInHistory(analyzedAt: string, risk: RiskLevel): HistoryEntry[] {
+  const order: RiskLevel[] = ["Low", "Medium", "High"];
+  const entries = loadHistory();
+  const e = entries.find((x) => x.at === analyzedAt);
+  if (!e || order.indexOf(risk) <= order.indexOf(e.risk)) return entries;
+  e.risk = risk;
+  save(entries);
+  return entries;
+}
+
 export function clearHistory(): HistoryEntry[] {
   try {
     localStorage.removeItem(KEY);

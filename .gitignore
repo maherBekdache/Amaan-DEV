@@ -24,5 +24,12 @@ Thumbs.db
 .idea/
 *.tsbuildinfo
 
+# Speech model server (the model itself lives outside the repo: AMAAN_STT_MODEL_DIR)
+stt/.server.pid
+stt/amaan_audio/model/*.onnx
+
 # WhatsApp login session (never commit)
 wa-session/
+
+# Arabizi lexicon builder downloads
+scripts/.cache/

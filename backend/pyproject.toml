@@ -37,4 +37,4 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 
 [tool.setuptools.package-data]
-amaan = ["data/*.json"]
+amaan = ["data/*.json", "data/*.json.gz", "data/arabizi_model/*"]

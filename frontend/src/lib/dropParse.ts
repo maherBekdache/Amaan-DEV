@@ -7,10 +7,12 @@
  */
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
-const AUDIO_EXT = /\.(opus|ogg|m4a|mp3|wav|aac)$/i;
+const AUDIO_EXT = /\.(opus|ogg|oga|m4a|mp3|wav|aac|flac|webm|amr|3gp)$/i;
+export const AUDIO_ACCEPT = "audio/*,.opus,.ogg,.oga,.m4a,.mp3,.wav,.aac,.flac,.webm,.amr,.3gp";
 
 export type Incoming =
   | { kind: "image"; file: File }
+  | { kind: "voice"; file: File }
   | { kind: "chat_export"; file: File }
   | { kind: "text"; text: string; html?: string; uri_list?: string }
   | { kind: "unsupported"; reason: string }
@@ -22,9 +24,7 @@ export function fromFiles(files: FileList | File[]): Incoming {
   const image = list.find((f) => IMAGE_TYPES.includes(f.type));
   if (image) return { kind: "image", file: image };
   const f = list[0];
-  if (f.type.startsWith("audio/") || AUDIO_EXT.test(f.name)) {
-    return { kind: "unsupported", reason: "Voice notes are coming in the next milestone." };
-  }
+  if (f.type.startsWith("audio/") || AUDIO_EXT.test(f.name)) return { kind: "voice", file: f };
   if (f.type.startsWith("image/")) {
     return { kind: "unsupported", reason: `"${f.type}" images are not supported. Use PNG, JPG or WebP.` };
   }

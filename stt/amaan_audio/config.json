@@ -1,0 +1,11 @@
+{
+  "model_file": "model/student_int8.onnx",
+  "model_name": "Amaan audio student: XLS-R 8 layers, 8-bit ONNX (153 MB)",
+  "sample_rate": 16000,
+  "window_samples": 64600,
+  "file_stride_samples": 32300,
+  "threshold": -2.625,
+  "threshold_note": "Equal-error-rate threshold on the ArA-DF dev set (21,000 clips). Score above = real, below = fake.",
+  "margin": 1.0,
+  "threads": 4
+}
